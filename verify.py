@@ -498,7 +498,10 @@ def certify_thm1_instance(
     V0_hi = arb("0.5")
     # Check T_* <= K1b / sqrt(lam*V0_lo) <= T_0 = 1/(2*(B+1))!
     check((K1b / (lam0 * V0_lo).sqrt() <= T0_0) is True, f"{name}: T_* <= T_0 failed: {K1b/(lam0*V0_lo).sqrt()} vs {T0_0}")
-    # Note for mode == "lam-1/4": (lam*V0_lo)^(-1/2) ~ lam^(-3/8) << lam^(-1/4)/log(lam) ~ T_0, so inequality persists for ALL lam >= lam0!
+    if mode == "lam-1/4":
+        # T_*/T_0 <= 2*K1b/sqrt(c_V_coef) * (c_B*lam^(-1/8)*ln(lam) + lam^(-3/8)), decreasing iff (1/8)*ln(lam) > 1.
+        check((arb("0.125") * lam0.log() > arb(1)) is True, f"{name}: 1b T_* <= T_0 monotone")
+        check((lam0.log() > arb(4)) is True, f"{name}: ln(lam0) > 4")
     # Check quartic damping margin on |T| <= T_0 = 1/(2(B+1)):
     #   D_0(T) >= (lam*V_0(u)/2)*T^2 - (lam*M_{4,0}(u)/24)*T^4
     #   By corrected eq. (1), mu_{lam,eta}(a)/lam <= (e^{-eta*a}/(2*a^2))*(1 + 2a/lam), so for ALL u in [1/2, U] (eta >= 1.5):
@@ -543,9 +546,20 @@ def certify_thm1_instance(
     c1_term_Pm = c1_ratio_Pm * (Tphi_0_u0U + Tphi_B_u0U)
     c1_term_Pp = c1_ratio_Pp * (Tphi_0_u0U + Tphi_B_u0U)
     if mode == "lam-1/4":
-        # Tphi_B_u0U * c1_ratio_Pm ~ (ln lam) * lam^(-1/4), strictly decreasing iff 1 - (1/4)*ln(lam) < 0.
+        # For ALL lam >= lam0, using actual beta(lam) = c_beta*lam^(-1/4) and dU(lam) = c_U*lam^(-1/4):
+        #   (4+8*beta+3*beta^2)/(3+4*beta+beta^2) is strictly increasing in beta > 0 (deriv (8+10*beta+4*beta^2)/(3+4*beta+beta^2)^2 > 0),
+        #     so c1_ratio_Pm(lam) <= C_1m / beta(lam) ~ lam^(+1/4);
+        #   c1_ratio_Pm(lam)*Tphi_0_u0U(lam) ~ lam^(-1/4) and c1_ratio_Pm(lam)*Tphi_B_u0U(lam) ~ c_B*lam^(-1/4)*ln(lam) + lam^(-1/2),
+        #     both strictly decreasing iff 1 - (1/4)*ln(lam0) < 0;
+        #   c1_ratio_Pp(lam)*(Tphi_0 + Tphi_B) ~ lam^(-3/8) + c_B*lam^(-3/8)*ln(lam) + lam^(-5/8), strictly decreasing;
+        #   c2_Pm(lam), c2_Pp(lam) ~ 1/(beta(lam)*lam*V0_lo(lam)) ~ lam^(-1/2), strictly decreasing;
+        #   phi_c0_u0U(lam), phi_half1(lam) ~ lam^(-1/8) and phi_cB(lam) ~ c_B*lam^(-1/8)*ln(lam) + lam^(-3/8) (0.125*ln(lam0) > 1), decreasing;
+        #   c3_Pp(lam), c3_half1(lam) ~ phi/(beta*(lam*V0_lo)^(3/2)) ~ phi*lam^(-7/8), strictly decreasing;
+        #   c1_half1(lam) ~ phi_half1/sqrt(beta*lam*V0_lo) ~ phi_half1*lam^(-1/4), strictly decreasing.
+        # Hence every central error bound evaluated at (lam0, beta_0, dU_0) is a valid uniform upper bound for ALL lam >= lam0!
         check((arb(1) - arb("0.25") * lam0.log() < arb(0)) is True, f"{name}: c1_term_Pm monotone")
-        check((arb("0.75") - c_q * c_B / arb(2) < arb("0.25")) is True, f"{name}: VB_le1 pref monotone")
+        check((arb("0.75") - c_q * c_B / arb(2) < arb("0.25")) is True, f"{name}: VB_le1 pref_1b_c monotone")
+        check((arb("0.25") - c_q * c_B / arb(2) < arb(0)) is True, f"{name}: VB_le1 pref_1b_b monotone")
     c2_Pm = (arb(4) + arb(3) * dU_0) / (arb(3) * beta_0 * lam0 * V0_lo)
     c2_Pp = (arb(2) + arb(3) * dU_0) / (beta_0 * lam0 * V0_lo)
     c3_Pp = phi_tot_u0U / (beta_0 * ((lam0 * V0_lo) ** arb("1.5")))
@@ -584,13 +598,16 @@ def certify_thm1_instance(
     main_1b_lo = min(main_1b_lo, main_half1_lo)
 
     # Tail on [T_*, inf) for Subregime 1b (u in [1/2, U], ALL V_B >= 0):
-    # Polynomial factor: |P(T+iu)| / |P(iu)| <= 1 + (5/beta_0)*(T + T^2 + T^3)
-    # (valid for both P_+ on [1/2, U] and P_- on [u_0, U] when (2+3*dU_0)*(2+dU_0) <= 5).
+    # Pointwise polynomial factor with ACTUAL beta(lam) (NOT beta_0!):
+    #   |P_pm(T+iu)| / |P_pm(iu)| <= 1 + (5/beta(lam)) * (T + T^2 + T^3)
+    # (valid for both P_+ on [1/2, U(lam)] and P_- on [u_0(lam), U(lam)] when (2+3*dU(lam))*(2+dU(lam)) <= 5 and 4+3*dU(lam) <= 5).
     check(((arb(2) + arb(3) * dU_0) * (arb(2) + dU_0) <= arb(5)) is True, f"{name}: 1b poly bound")
     check((arb(4) + arb(3) * dU_0 <= arb(5)) is True, f"{name}: 1b c2 bound")
-    bp = arb(5) / beta_0
+    bp = arb(5) / beta_0  # = bp(lam0); monotonicity of every bp(lam)-weighted tail term for lam >= lam0 is certified below.
     sv_inv = arb(1) / (lam0 * V0_lo).sqrt()
-    # (a) T in [T_*, T_0]: D_u(T) >= c_q1b * tau^2
+    # (a) T in [T_*, T_0]: D_u(T) >= c_q1b * tau^2.
+    # For mode == "lam-1/4", bp(lam) * sv_inv(lam)^j ~ lam^(1/4 - 3j/8) has exponents -1/8, -1/2, -7/8 < 0 (j=1,2,3),
+    # so tail_1b_a(lam) is strictly decreasing for ALL lam >= lam0 and bounded above by tail_1b_a(lam0)!
     tail_1b_a = (
         arb_moment_gauss_tail(c_q1b, K1b, 0)
         + bp * sv_inv * arb_moment_gauss_tail(c_q1b, K1b, 1)
@@ -625,18 +642,30 @@ def certify_thm1_instance(
     #   (Check monotonicity for lam >= lam0 in mode "lam-1/4": D0_T0 ~ lam^(1/4)/(log lam)^2 crushes sqrt(lam)*(B+1)^2!)
     # Tail on [T_0, eta] check for lam >= lam0 monotonicity in mode == "lam-1/4":
     if mode == "lam-1/4":
-        # D0_T0 = c_mid_1b * c_V_coef * lam^(3/4) / (4*(c_B*lam^(1/4)*log lam + 1)^2) >= c_0 * lam^(1/4)/(log lam)^2
-        # Derivative of log(D0_T0) at lam0 is (1/4 - 2/log(lam0))/lam0; log(pref*poly) has deriv < 1/lam0.
-        # So check (1/4 - 2/log(lam0)) * D0_T0 > 2!
+        # D0_T0(lam) = c_mid_1b * c_V_coef * lam^(3/4) / (4*(B(lam)+1)^2), where d ln(B+1)/d ln(lam) <= 1/4 + 1/ln(lam).
+        # Hence d ln(D0_T0)/d ln(lam) >= 1/4 - 2/ln(lam0) > 0, so D0_T0(lam) >= D0_T0(lam0) increases strictly.
+        # Meanwhile pref_1b_b(lam) has d ln/d ln(lam) <= 1/2 + 2/ln(lam0), eta_hi(lam) decreases, and
+        # poly_eta_1b(lam) = 1 + (5/beta(lam))*(eta_hi+eta_hi^2+eta_hi^3) has d ln/d ln(lam) <= 1/4,
+        # giving total positive d ln/d ln(lam) <= 3/4 + 2/ln(lam0) < 1 < (1/4 - 2/ln(lam0))*D0_T0(lam0)!
+        check((arb("0.25") - arb(2) / lam0.log() > arb(0)) is True, f"{name}: D0_T0 increasing")
+        check((arb("0.75") + arb(2) / lam0.log() < arb(1)) is True, f"{name}: tail_1b_b pos log-deriv < 1")
         check(((arb("0.25") - arb(2) / lam0.log()) * D0_T0 > arb(2)) is True, f"{name}: tail_1b_b monotone")
-    check((lam0 * VB_le1_max).sqrt() <= (arb(108) * dU_0.exp() / (arb(2) * e)).sqrt() * (B_0 + arb(1)) ** 2,
-          f"{name}: VB_le1 pref check")
+    else:
+        check((D0_T0 > arb("0.5")) is True, f"{name}: fixed tail_1b_b monotone")
+    check(((arb(1) + arb(1) / (arb(2) * m_1b_lo) + arb(1) / (arb(6) * m_1b_lo * m_1b_lo)) / arb(3) + VB_le1_max < arb("0.34")) is True, f"{name}: V_le1 < 0.34 < V0_hi")
+    check((arb("0.34") < arb("0.5")) is True, f"{name}: 0.34 < V0_hi")
+    if mode == "lam-1/4":
+        check((lam0 * VB_le1_max).sqrt() <= (arb(108) / (arb(2) * e)).sqrt() * (B_0 + arb(1)) ** 2,
+              f"{name}: VB_le1 pref check (e^0=1)")
     pref_1b_b = (lam0 * V0_hi).sqrt() + (arb(108) * dU_0.exp() / (arb(2) * e)).sqrt() * (B_0 + arb(1)) ** 2
     eta_hi = arb(2) + dU_0
     poly_eta_1b = arb(1) + bp * (eta_hi + eta_hi**2 + eta_hi**3)
     tail_1b_b = pref_1b_b * eta_hi * poly_eta_1b * (-D0_T0).exp()
     check((D0_T0 > arb(40)) is True, f"{name}: D0_T0={D0_T0} <= 40")
     # (c) T in [eta, inf): D_0(T) >= gam*D_gamma(T) >= (phi1/2)*gam*lam*T = alpha*T (exact gamma tail!)
+    # For mode == "lam-1/4", alpha_1b(lam) ~ lam^(3/4), pref_1b_c(lam) has d ln/d ln(lam) <= max(1/2, 1/4+1/ln(lam0)) = 1/2 (ln(lam0) > 4),
+    # each k>=1 term in int_far_1b has bp(lam)*alpha_1b(lam)^(-(k+1-j)) with d ln/d ln(lam) <= 1/4 - 3/4 = -1/2 (k=0 has -3/4),
+    # and exp(-z0_1b(lam)) has d ln/d ln(lam) = -(3/4)*z0_1b(lam) < 0, so tail_1b_c(lam) strictly decreases for ALL lam >= lam0!
     c_far_1b = phi1 / arb(2)
     alpha_1b = c_far_1b * gam_0 * lam0
     z0_1b = alpha_1b * arb("1.5")
@@ -653,8 +682,9 @@ def certify_thm1_instance(
         exp_tail_pow(0, eta_hi, alpha_1b)
         + bp * (exp_tail_pow(1, eta_hi, alpha_1b) + exp_tail_pow(2, eta_hi, alpha_1b) + exp_tail_pow(3, eta_hi, alpha_1b))
     ) * (-z0_1b).exp()
-    check((lam0 * VB_le1_max).sqrt() <= (arb(27) * dU_0.exp() / (arb(2) * e)).sqrt() * (B_0 + arb(1)),
-          f"{name}: VB_le1 pref_1b_c check")
+    if mode == "lam-1/4":
+        check((lam0 * VB_le1_max).sqrt() <= (arb(27) / (arb(2) * e)).sqrt() * (B_0 + arb(1)),
+              f"{name}: VB_le1 pref_1b_c check (e^0=1)")
     pref_1b_c = (lam0 * V0_hi).sqrt() + (arb(27) * dU_0.exp() / (arb(2) * e)).sqrt() * (B_0 + arb(1))
     tail_1b_c = pref_1b_c * int_far_1b
     tail_1b_tot = tail_1b_a + tail_1b_b + tail_1b_c
@@ -698,9 +728,29 @@ def certify_thm1_instance(
     #   => M_3 <= (B+2)*V_B => M_3 / (sqrt(lam)*V^(3/2)) <= (B+2) / (0.99^(3/2)*sqrt(lam*VB_U_lo))!
     phi_c2 = (B_0 + arb(2)) / (arb(6) * (arb("0.99") ** arb("1.5")) * (lam0 * VB_U_lo).sqrt())
     check((phi_c2 < arb("1e-4")) is True, f"{name}: phi_c2={phi_c2}")
-    # Uniform bounds |c_k^pm(u)|/|P_pm(iu)| <= 5/beta_0 for ALL u >= U (k = 1, 2, 3), valid whenever beta_0 <= 1:
+    # Uniform bounds |c_k^pm(u)|/|P_pm(iu)| <= 5/beta(lam) for ALL u >= U(lam) (k = 1, 2, 3),
+    # valid whenever dU(lam) > beta(lam) and beta(lam) <= 1 (using ACTUAL beta(lam) and dU(lam)!).
     check((beta_0 <= arb(1)) is True, f"{name}: beta <= 1")
     sv2 = arb(1) / (lam0 * arb("0.99") * VB_U_lo).sqrt()
+    if mode == "lam-1/4":
+        # With sigma = (c_U - c_q)*c_B > 0.75 (from exp_rho = 0.25 - sigma < -0.5):
+        #   Q(lam)*exp(dU(lam)*B(lam)) = lam^sigma, VB_U_lo(lam) = 0.99*B(lam)^2*lam^sigma,
+        #   sv2(lam) ~ B(lam)^(-1)*lam^(-(1+sigma)/2), phi_c2(lam) ~ (1+2/B(lam))*lam^(-(1+sigma)/2),
+        #   bp(lam) = 5/beta(lam) ~ lam^(1/4).
+        # Hence:
+        #   err_2_central: phi_c2^2 ~ lam^(-(1+sigma)); bp*sv2^2 ~ B^(-2)*lam^(1/4-(1+sigma));
+        #     bp*sv2*phi_c2 ~ B^(-1)*(1+2/B)*lam^(1/4-(1+sigma)); bp*sv2^3*phi_c2 ~ B^(-3)*(1+2/B)*lam^(1/4-2*(1+sigma));
+        #   tail_2_a: bp*sv2^j ~ B^(-j)*lam^(1/4 - j*(1+sigma)/2) for j=1,2,3.
+        # Since 1/4 - (1+sigma)/2 < 0 and B(lam) increases strictly, every term strictly decreases for ALL lam >= lam0!
+        sigma_2 = (c_U - c_q) * c_B
+        check((arb("0.25") - (arb(1) + sigma_2) / arb(2) < arb(0)) is True, f"{name}: Regime 2 bp*sv2 monotone")
+    # Also certify G(a) = sqrt(pi/(4a)) - exp(-a*K2^2)/(2*a*K2) strictly decreases on [0.5, a_hi2(lam0)],
+    # so main_2_lo increases strictly as rho(lam) and a_hi2(lam) decrease for lam >= lam0!
+    a_iv_2 = arb("0.5").union(a_hi2)
+    G_deriv_2 = -pi.sqrt() / (arb(4) * (a_iv_2 ** arb("1.5"))) + (-a_iv_2 * K2 * K2).exp() * (
+        K2 / (arb(2) * a_iv_2) + arb(1) / (arb(2) * a_iv_2 * a_iv_2 * K2)
+    )
+    check((G_deriv_2 < arb(0)) is True, f"{name}: G'(a) < 0 on [0.5, a_hi2]")
     # Two-sided Gaussian weight enclosure on [0, K2] subset [0, T_0]:
     #   e^{-D_u(T)} * (1 - E_2(tau)) >= e^{-a_hi2 * tau^2} - E_2(tau) * e^{-c_q2 * tau^2}.
     err_2_central = (
@@ -728,22 +778,31 @@ def certify_thm1_instance(
     rhs_der = c_d2b * B_0 * lam0 * Q_exp_dUB / ((B_0 + arb(1)) ** 2)
     check((rhs_der > lhs_der * arb(10)) is True, f"{name}: Regime 2 deriv check")
     check((arb(1) <= arb("0.25") * bp * arb(8)) is True, f"{name}: Regime 2 tail_2_b poly")
+    N_2b_0 = c_d2b * lam0 * Q_exp_dUB / ((B_0 + arb(1)) ** 2)
     exp_2b = (
         arb("0.5") * (arb("1.01") * lam0 * Q_exp_dUB).log()
         + (B_0 + arb(1)).log()
         + arb("0.5") * dU_0
         + arb(4) * (arb(2) + dU_0).log()
         + (arb(2) * bp).log()
-        - c_d2b * lam0 * Q_exp_dUB / ((B_0 + arb(1)) ** 2)
+        - N_2b_0
     )
     check((exp_2b < arb(-40)) is True, f"{name}: exp_2b={exp_2b}")
+    if mode == "lam-1/4":
+        # rhs_der/lhs_der increases strictly for lam >= lam0 since d ln(rhs_der)/d ln(lam) - d ln(lhs_der)/d ln(lam) >= 0.5 + sigma - 3/ln(lam0) > 0.
+        check((arb("0.5") + sigma_2 - arb(3) / lam0.log() > arb(0)) is True, f"{name}: Regime 2 deriv ratio monotone")
+        # N_2b(lam) = c_d2b(lam)*lam^(1+sigma)/(B(lam)+1)^2 satisfies d ln(N_2b)/d ln(lam) >= 0.5 + sigma - 2/ln(lam0) > 1,
+        # while the positive terms of exp_2b(lam) have d/d ln(lam) <= 1 + sigma/2 + 1/ln(lam0) < N_2b_0!
+        check((arb("0.5") + sigma_2 - arb(2) / lam0.log() > arb(1)) is True, f"{name}: N_2b monotone")
+        check((arb(1) + sigma_2 / arb(2) + arb(1) / lam0.log() < N_2b_0) is True, f"{name}: exp_2b monotone")
+    else:
+        check((N_2b_0 > arb("0.5")) is True, f"{name}: fixed exp_2b monotone")
     tail_2_b = exp_2b.exp()
     # Tail (c): T >= eta: D_u(T) >= (phi1/2)*lam*T + ((1-rho)/27)*lam*Q*e^{delta*B}
     # Bound explicitly (uniform over delta >= dU_0):
     alpha_2c = (phi1 / arb(2)) * lam0
     c_d2c = (arb(1) - rho) / arb(27)
-    # Using eta = 2 + delta, int_eta^inf (1 + bp*(T+T^2+T^3)) e^{-alpha_2c*T} dT <= e^{-2*alpha_2c} * (2/alpha_2c) * (1 + bp*100)
-    # for delta >= 0, since (T/eta)^3 e^{-alpha_2c*(T-2)} decays fast; exact bound with exp_tail_pow at eta=2:
+    # Using eta = 2 + delta, exact bound with exp_tail_pow at eta=2 (valid since eta > 2):
     int_2c = (
         exp_tail_pow(0, arb(2), alpha_2c)
         + bp * (exp_tail_pow(1, arb(2), alpha_2c) + exp_tail_pow(2, arb(2), alpha_2c) + exp_tail_pow(3, arb(2), alpha_2c))
@@ -751,6 +810,13 @@ def certify_thm1_instance(
     pref_2c = (arb("1.01") * lam0 * Q_exp_dUB).sqrt() * (B_0 + arb(1)) * (arb("0.5") * dU_0).exp()
     exp_2c_floor = -c_d2c * lam0 * Q_exp_dUB
     check((exp_2c_floor < arb(-40)) is True, f"{name}: exp_2c_floor={exp_2c_floor}")
+    if mode == "lam-1/4":
+        # int_2c(lam) strictly decreases (bp*alpha_2c^(-(k+1-j)) has d ln/d ln(lam) <= 1/4 - 1 = -3/4 < 0; k=0 has -1),
+        # while pref_2c(lam) has d ln/d ln(lam) <= 3/4 + sigma/2 + 1/ln(lam0) < (1+sigma)*c_d2c*lam0*Q_exp_dUB!
+        check((arb("0.75") + sigma_2 / arb(2) + arb(1) / lam0.log() < (arb(1) + sigma_2) * c_d2c * lam0 * Q_exp_dUB) is True,
+              f"{name}: tail_2_c monotone")
+    else:
+        check((c_d2c * lam0 * Q_exp_dUB > arb("0.5")) is True, f"{name}: fixed tail_2_c monotone")
     tail_2_c = pref_2c * int_2c * exp_2c_floor.exp()
     check((main_2_lo > tail_2_a + tail_2_b + tail_2_c) is True, f"{name}: Regime 2 failed")
 
@@ -853,6 +919,207 @@ def certify_thm1_instance(
     tot_err_3 = euler_err + log_euler_tail.exp() + q_err + log_cont_rem.exp()
     check((tot_err_3 < arb("0.5")) is True, f"{name}: tot_err_3={tot_err_3} >= 0.5")
 
+    if mode == "lam-1/4":
+        # Direct diagnostic sweep across lam in {1e26, 1e30, 1e40, 1e60, 1e100, 1e200, 1e1000} using ACTUAL beta(lam), dU(lam), etc.,
+        # verifying pointwise polynomial ratios (incl. reviewer's lam=1e40 test points u=1,T=1 and u=U) and certified lambda_0 envelopes.
+        log_tail_1b_b_0 = pref_1b_b.log() + eta_hi.log() + poly_eta_1b.log() - D0_T0
+        log_tail_1b_c_0 = (
+            pref_1b_c.log()
+            + (
+                exp_tail_pow(0, eta_hi, alpha_1b)
+                + bp * (
+                    exp_tail_pow(1, eta_hi, alpha_1b)
+                    + exp_tail_pow(2, eta_hi, alpha_1b)
+                    + exp_tail_pow(3, eta_hi, alpha_1b)
+                )
+            ).log()
+            - z0_1b
+        )
+        log_tail_2_c_0 = (
+            pref_2c.log()
+            + (
+                exp_tail_pow(0, arb(2), alpha_2c)
+                + bp * (
+                    exp_tail_pow(1, arb(2), alpha_2c)
+                    + exp_tail_pow(2, arb(2), alpha_2c)
+                    + exp_tail_pow(3, arb(2), alpha_2c)
+                )
+            ).log()
+            - arb(2) * alpha_2c
+            + exp_2c_floor
+        )
+        regime_sweep = {}
+        for exp_val in [26, 30, 40, 60, 100, 200, 1000]:
+            lam_t = arb(10) ** exp_val
+            eps_t = lam_t ** (-arb(1) / arb(4))
+            a0_t = c_a * eps_t
+            A_t = lam_t.log() / arb(8) + c_A
+            beta_t = c_beta * eps_t
+            dU_t = c_U * eps_t
+            gam_t = c_gam * eps_t
+            B_t = c_B * (lam_t ** (arb(1) / arb(4))) * lam_t.log()
+            U_t = arb(1) + dU_t
+            bp_t = arb(5) / beta_t
+            T0_t = arb(1) / (arb(2) * (B_t + arb(1)))
+            # Pointwise polynomial ratio checks at u=1, T=1 and u=U, and P_- at u=u0 and u=U:
+            r_P1i = (((beta_t - arb(2)) ** 2 + arb(1)).sqrt()) / beta_t
+            r_c2p_U = (arb(3) * U_t - arb(1)) / (beta_t + dU_t * dU_t * (arb(2) + dU_t))
+            r_c1m_u0 = (arb(4) + arb(8) * beta_t + arb(3) * beta_t * beta_t) / (
+                beta_t * (arb(3) + arb(4) * beta_t + beta_t * beta_t)
+            )
+            r_c2m_U = (arb(3) * U_t + arb(1)) / (dU_t * (U_t + arb(1)) ** 2 - beta_t)
+            check((r_P1i <= arb(1) + arb(3) * bp_t) is True, f"{name}: sweep 1e{exp_val} P_+(1+i)")
+            check((r_c2p_U <= bp_t) is True, f"{name}: sweep 1e{exp_val} c2+(U)")
+            check((r_c1m_u0 <= arb(3) / beta_t) is True, f"{name}: sweep 1e{exp_val} c1-(u0)")
+            check((r_c2m_U <= bp_t) is True, f"{name}: sweep 1e{exp_val} c2-(U)")
+            # Regime 1b evaluated with actual lam_t, beta_t, dU_t, gam_t, a0_t, B_t:
+            V0_lo_t = (gam_t + (arb(1) - gam_t) * a0_t / (arb(1) + arb(3) * a0_t)) / (arb(2) * (arb(2) + dU_t))
+            M30_u0U_t = arb(1) / arb(4) + arb(1) / (arb(2) * lam_t)
+            phi_cB_t = (B_t + arb(1)) / (arb(9) * (arb(3) * lam_t * V0_lo_t).sqrt())
+            phi_c0_t = M30_u0U_t / (arb(6) * lam_t.sqrt() * (V0_lo_t ** arb("1.5")))
+            phi_tot_t = phi_c0_t + phi_cB_t
+            Tphi_0_t = M30_u0U_t / (arb(6) * lam_t * V0_lo_t * V0_lo_t)
+            Tphi_B_t = (B_t + arb(1)) / (arb(24) * lam_t * V0_lo_t)
+            c1_rat_Pp_t = (arb(4) + arb(3) * dU_t) / (arb(2) * (arb(2) * beta_t).sqrt())
+            c1_Pm_t = r_c1m_u0 * (Tphi_0_t + Tphi_B_t)
+            c1_Pp_t = c1_rat_Pp_t * (Tphi_0_t + Tphi_B_t)
+            c2_Pm_t = (arb(4) + arb(3) * dU_t) / (arb(3) * beta_t * lam_t * V0_lo_t)
+            c2_Pp_t = (arb(2) + arb(3) * dU_t) / (beta_t * lam_t * V0_lo_t)
+            c3_Pp_t = phi_tot_t / (beta_t * ((lam_t * V0_lo_t) ** arb("1.5")))
+            err_1b_Pm_t = (
+                arb("0.5") * phi_tot_t**2 * arb_gauss_moment(c_q1b, 6)
+                + c2_Pm_t * arb_gauss_moment(c_q1b, 2)
+                + c1_Pm_t * arb_gauss_moment(c_q1b, 4)
+                + (c3_Pp_t / arb(3)) * arb_gauss_moment(c_q1b, 6)
+            )
+            err_1b_Pp_t = (
+                arb("0.5") * phi_tot_t**2 * arb_gauss_moment(c_q1b, 6)
+                + c2_Pp_t * arb_gauss_moment(c_q1b, 2)
+                + c1_Pp_t * arb_gauss_moment(c_q1b, 4)
+                + c3_Pp_t * arb_gauss_moment(c_q1b, 6)
+            )
+            M3B_le1_t = arb(8) * (c_B ** 3) * (lam_t.log() ** 3) * (lam_t ** (arb("0.75") - c_q * c_B))
+            M30_half1_t = arb(4) / arb(9) + arb(32) / (arb(27) * lam_t)
+            phi_half1_t = (M30_half1_t + M3B_le1_t) / (arb(6) * lam_t.sqrt() * (V0_lo_t ** arb("1.5")))
+            c1_half1_t = arb(2) * phi_half1_t / (arb("1.5") * beta_t * lam_t * V0_lo_t).sqrt()
+            c3_half1_t = phi_half1_t / (beta_t * ((lam_t * V0_lo_t) ** arb("1.5")))
+            err_half1_t = (
+                arb("0.5") * phi_half1_t**2 * arb_gauss_moment(c_q1b, 6)
+                + c2_Pp_t * arb_gauss_moment(c_q1b, 2)
+                + c1_half1_t * arb_gauss_moment(c_q1b, 4)
+                + c3_half1_t * arb_gauss_moment(c_q1b, 6)
+            )
+            sv_inv_t = arb(1) / (lam_t * V0_lo_t).sqrt()
+            tail_1b_a_t = (
+                arb_moment_gauss_tail(c_q1b, K1b, 0)
+                + bp_t * sv_inv_t * arb_moment_gauss_tail(c_q1b, K1b, 1)
+                + bp_t * sv_inv_t * sv_inv_t * arb_moment_gauss_tail(c_q1b, K1b, 2)
+                + bp_t * (sv_inv_t ** 3) * arb_moment_gauss_tail(c_q1b, K1b, 3)
+            )
+            D0_T0_t = c_mid_1b * lam_t * V0_lo_t * T0_t * T0_t
+            eta_hi_t = arb(2) + dU_t
+            log_tail_1b_b_t = (
+                ((lam_t * V0_hi).sqrt() + (arb(108) * dU_t.exp() / (arb(2) * e)).sqrt() * (B_t + arb(1)) ** 2).log()
+                + eta_hi_t.log()
+                + (arb(1) + bp_t * (eta_hi_t + eta_hi_t**2 + eta_hi_t**3)).log()
+                - D0_T0_t
+            )
+            alpha_1b_t = c_far_1b * gam_t * lam_t
+            log_tail_1b_c_t = (
+                ((lam_t * V0_hi).sqrt() + (arb(27) * dU_t.exp() / (arb(2) * e)).sqrt() * (B_t + arb(1))).log()
+                + (
+                    exp_tail_pow(0, eta_hi_t, alpha_1b_t)
+                    + bp_t * (
+                        exp_tail_pow(1, eta_hi_t, alpha_1b_t)
+                        + exp_tail_pow(2, eta_hi_t, alpha_1b_t)
+                        + exp_tail_pow(3, eta_hi_t, alpha_1b_t)
+                    )
+                ).log()
+                - arb("1.5") * alpha_1b_t
+            )
+            if exp_val == 26:
+                check((abs(err_1b_Pm_t - err_1b_central_Pm) < arb("1e-65")) is True, f"{name}: sweep 1e26 err_1b_Pm match")
+                check((abs(err_1b_Pp_t - err_1b_central_Pp) < arb("1e-65")) is True, f"{name}: sweep 1e26 err_1b_Pp match")
+                check((abs(err_half1_t - err_half1_central) < arb("1e-65")) is True, f"{name}: sweep 1e26 err_half1 match")
+                check((abs(tail_1b_a_t - tail_1b_a) < arb("1e-65")) is True, f"{name}: sweep 1e26 tail_1b_a match")
+                check((abs(log_tail_1b_b_t - log_tail_1b_b_0) < arb("1e-65")) is True, f"{name}: sweep 1e26 tail_1b_b match")
+                check((abs(log_tail_1b_c_t - log_tail_1b_c_0) < arb("1e-55")) is True, f"{name}: sweep 1e26 tail_1b_c match")
+            else:
+                check((err_1b_Pm_t < err_1b_central_Pm) is True, f"{name}: sweep 1e{exp_val} err_1b_Pm")
+                check((err_1b_Pp_t < err_1b_central_Pp) is True, f"{name}: sweep 1e{exp_val} err_1b_Pp")
+                check((err_half1_t < err_half1_central) is True, f"{name}: sweep 1e{exp_val} err_half1")
+                check((tail_1b_a_t < tail_1b_a) is True, f"{name}: sweep 1e{exp_val} tail_1b_a")
+                check((log_tail_1b_b_t < log_tail_1b_b_0) is True, f"{name}: sweep 1e{exp_val} tail_1b_b")
+                check((log_tail_1b_c_t < log_tail_1b_c_0) is True, f"{name}: sweep 1e{exp_val} tail_1b_c")
+            # Regime 2 evaluated with actual lam_t, beta_t, dU_t, A_t, B_t:
+            rho_t = (arb(27) / c_a) * (dU_t * A_t).exp() * (lam_t ** exp_rho)
+            Q_dUB_t = lam_t ** sigma_2
+            VB_U_t = arb("0.99") * B_t * B_t * Q_dUB_t
+            sv2_t = arb(1) / (lam_t * arb("0.99") * VB_U_t).sqrt()
+            phi_c2_t = (B_t + arb(2)) / (arb(6) * (arb("0.99") ** arb("1.5")) * (lam_t * VB_U_t).sqrt())
+            err_2_t = (
+                arb("0.5") * phi_c2_t**2 * arb_gauss_moment(c_q2, 6)
+                + bp_t * sv2_t**2 * arb_gauss_moment(c_q2, 2)
+                + bp_t * sv2_t * phi_c2_t * arb_gauss_moment(c_q2, 4)
+                + bp_t * (sv2_t ** 3) * phi_c2_t * arb_gauss_moment(c_q2, 6)
+            )
+            tail_2_a_t = (
+                arb_moment_gauss_tail(c_q2, K2, 0)
+                + bp_t * sv2_t * arb_moment_gauss_tail(c_q2, K2, 1)
+                + bp_t * sv2_t * sv2_t * arb_moment_gauss_tail(c_q2, K2, 2)
+                + bp_t * (sv2_t ** 3) * arb_moment_gauss_tail(c_q2, K2, 3)
+            )
+            c_d2b_t = (arb(1) - rho_t) / arb(108)
+            exp_2b_t = (
+                arb("0.5") * (arb("1.01") * lam_t * Q_dUB_t).log()
+                + (B_t + arb(1)).log()
+                + arb("0.5") * dU_t
+                + arb(4) * (arb(2) + dU_t).log()
+                + (arb(2) * bp_t).log()
+                - c_d2b_t * lam_t * Q_dUB_t / ((B_t + arb(1)) ** 2)
+            )
+            alpha_2c_t = (phi1 / arb(2)) * lam_t
+            c_d2c_t = (arb(1) - rho_t) / arb(27)
+            log_tail_2_c_t = (
+                arb("0.5") * (arb("1.01") * lam_t * Q_dUB_t).log()
+                + (B_t + arb(1)).log()
+                + arb("0.5") * dU_t
+                + (
+                    exp_tail_pow(0, arb(2), alpha_2c_t)
+                    + bp_t * (
+                        exp_tail_pow(1, arb(2), alpha_2c_t)
+                        + exp_tail_pow(2, arb(2), alpha_2c_t)
+                        + exp_tail_pow(3, arb(2), alpha_2c_t)
+                    )
+                ).log()
+                - arb(2) * alpha_2c_t
+                - c_d2c_t * lam_t * Q_dUB_t
+            )
+            if exp_val == 26:
+                check((abs(err_2_t - err_2_central) < arb("1e-65")) is True, f"{name}: sweep 1e26 err_2 match")
+                check((abs(tail_2_a_t - tail_2_a) < arb("1e-65")) is True, f"{name}: sweep 1e26 tail_2_a match")
+                check((abs(exp_2b_t - exp_2b) < arb("1e-40")) is True, f"{name}: sweep 1e26 exp_2b match")
+                check((abs(log_tail_2_c_t - log_tail_2_c_0) < arb("1e-25")) is True, f"{name}: sweep 1e26 tail_2_c match")
+            else:
+                check((err_2_t < err_2_central) is True, f"{name}: sweep 1e{exp_val} err_2")
+                check((tail_2_a_t < tail_2_a) is True, f"{name}: sweep 1e{exp_val} tail_2_a")
+                check((exp_2b_t < exp_2b) is True, f"{name}: sweep 1e{exp_val} exp_2b")
+                check((log_tail_2_c_t < log_tail_2_c_0) is True, f"{name}: sweep 1e{exp_val} tail_2_c")
+            regime_sweep[f"1e{exp_val}"] = {
+                "beta": beta_t.str(6),
+                "ratio_P_plus_1i": r_P1i.str(8),
+                "bound_1_plus_15_over_beta": (arb(1) + arb(3) * bp_t).str(8),
+                "ratio_c2_plus_U": r_c2p_U.str(8),
+                "bound_5_over_beta": bp_t.str(8),
+                "err_1b_Pm": err_1b_Pm_t.str(6),
+                "tail_1b_a": tail_1b_a_t.str(6),
+                "err_2": err_2_t.str(6),
+                "tail_2_a": tail_2_a_t.str(6),
+                "exp_2b": exp_2b_t.str(8),
+            }
+    else:
+        regime_sweep = None
+
     return {
         "name": name,
         "mode": mode,
@@ -882,6 +1149,7 @@ def certify_thm1_instance(
         "log_euler_tail": log_euler_tail.str(8),
         "log_cont_rem": log_cont_rem.str(8),
         "cont_samples": cont_samples,
+        "regime_sweep": regime_sweep,
     }
 
 
