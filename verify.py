@@ -151,6 +151,11 @@ def arb_gauss_tail(alpha: arb, K: arb) -> arb:
     return (-alpha * K * K).exp() / (arb(2) * alpha * K)
 
 
+def arb_gauss_moment(alpha: arb, m: int) -> arb:
+    """Exact value of int_0^inf tau^m exp(-alpha * tau^2) dtau for alpha > 0, m >= 0."""
+    return (arb(m + 1) / arb(2)).gamma() / (arb(2) * (alpha ** (arb(m + 1) / arb(2))))
+
+
 def arb_moment_gauss_tail(alpha: arb, K: arb, m: int) -> arb:
     """Exact upper bound on int_K^inf tau^m exp(-alpha * tau^2) dtau for m in {0,1,2,3}.
 
@@ -301,6 +306,8 @@ def certify_thm1_instance(
     check((A_0 + arb(1) < B_0) is True, f"{name}: A + 1 < B")
     check((B_0 > arb(10)) is True, f"{name}: B > 10")
     check((beta_0 > arb(0)) is True and (beta_0 < dU_0) is True, f"{name}: 0 < beta < dU")
+    check((dU_0 <= arb("0.01")) is True, f"{name}: dU <= 0.01")
+    check((a0_0 <= arb("0.01")) is True, f"{name}: a0 <= 0.01")
     check((gam_0 > arb(0)) is True and (gam_0 < arb("0.01")) is True, f"{name}: 0 < gam < 0.01")
     check((arb(2) * p_hi / lam0 <= dU_0) is True, f"{name}: kappa = 1+2p/lam <= U")
     if mode == "lam-1/4":
@@ -376,8 +383,9 @@ def certify_thm1_instance(
     def vs1a_ig(a: arb) -> arb:
         return (-arb(2) * a).exp() * (arb("0.5") * a).cosh() / (arb(2) * a.cosh())
 
-    # Tail from a=12: <= int_12^inf (1/2) e^{-2.5a} da = (1/5) e^{-30}
-    Vs_1a_ub = arb_riemann_upper_dec(vs1a_ig, arb(0), arb(12), 1200) + (-arb(30)).exp() / arb(5)
+    # Tail from a=12: cosh(a/2)/(2 cosh a) = (e^{-a/2}/2)*(1+e^{-a})/(1+e^{-2a}) < e^{-a/2},
+    # so vs1a_ig(a) < e^{-2.5a} and int_12^inf vs1a_ig(a) da < (2/5) e^{-30}.
+    Vs_1a_ub = arb_riemann_upper_dec(vs1a_ig, arb(0), arb(12), 1200) + arb(2) * (-arb(30)).exp() / arb(5)
     check((arb("1.5") * Vs_1a_ub > arb("0.25")) is True, f"{name}: 1.5*Vs_1a_ub > 1/4")
     c_V1a = (arb(1) - arb(3) * Vs_1a_ub) / arb(2)
     check((c_V1a > arb("0.16")) is True, f"{name}: c_V1a={c_V1a}")
@@ -392,25 +400,39 @@ def certify_thm1_instance(
         + arb("2.25") * Ms_1a_ub / arb(6)
         + arb("2.25") * M3B_le1_max / arb(6)
     ) / ((arb(2) * m_star).sqrt() * (c_V1a ** arb("1.5")))
-    # Check x* = T*/eta <= K1a / sqrt(2*m_star*c_V1a) <= 0.5
+    # Check x* = T*/eta <= K1a / sqrt(2*m_star*c_V1a) <= 0.5 and T_* <= T_0 = 1/(2(B+1)):
     x_star_1a = K1a / (arb(2) * m_star * c_V1a).sqrt()
     check((x_star_1a <= arb("0.5")) is True, f"{name}: x_star_1a={x_star_1a}")
+    T0_0 = arb(1) / (arb(2) * (B_0 + arb(1)))
+    check((K1a * (arb("1.5") / (lam0 * c_V1a)).sqrt() <= T0_0) is True, f"{name}: 1a T_* <= T_0")
+    if mode == "lam-1/4":
+        # sqrt(lam) * T_0 ~ lam^(1/4) / ln(lam) increases strictly iff (1/4)*ln(lam) > 1.
+        check((arb("0.25") * lam0.log() > arb(1)) is True, f"{name}: 1a T_* <= T_0 monotone")
+    # Rigorous TWO-SIDED Gaussian weight enclosure on [0, K1a]:
+    #   Upper bound (for +1 main term): D_u(T) <= tau^2/2 by eq. (6) (since u <= 1/2 < U).
+    #   Lower bound (for subtracted error terms):
+    #     Using phi(x) >= x^2/2 - x^4/12, psi'(m) < 1/m + 1/(2m^2) + 1/(6m^3), and D_s(T) <= (1/2)*lam*V_s*T^2:
+    #       D_0(T) >= (1/2)*(1 - (x_*^2/12 + 1/(4m_*) + 1/(12m_*^2))/c_V1a) * lam*V_0(u)*T^2.
+    #     On [0, T_*] subset [0, T_0], Lemma 1.3 gives D_B(T) >= (47/96)*lam*V_B(u)*T^2 (for ALL u in R).
+    #     Hence D_u(T) >= c_q1a * tau^2 uniformly on [0, K1a] and for all V_B >= 0!
+    frac_1a_lo = (x_star_1a**2 / arb(12) + arb(1) / (arb(4) * m_star) + arb(1) / (arb(12) * m_star * m_star)) / c_V1a
+    c_q1a = min(arb("0.5") * (arb(1) - frac_1a_lo), arb(47) / arb(96))
+    check((c_q1a > arb("0.47")) is True, f"{name}: c_q1a={c_q1a}")
     # Central integral LOWER bound on [0, K1a]:
-    # Using D_u(T) <= (1/2)*lam*V(u)*T^2 = tau^2/2 (EXACT!),
-    #   int_0^{K1a} e^{-tau^2/2} dtau >= sqrt(pi/2) - arb_gauss_tail(1/2, K1a)
+    #   e^{-D_u(T)} * (1 - E_1a(tau)) >= e^{-tau^2/2} - E_1a(tau) * e^{-c_q1a * tau^2} (since E_1a >= 0).
     I_gauss_lo = (pi / arb(2)).sqrt() - arb_gauss_tail(arb("0.5"), K1a)
-    # Error terms on [0, K1a] (eta <= 1.5, eta^2 <= 2.25, exact Gaussian moments E_0[tau^{2k}] = (2k-1)!! * sqrt(pi/2)):
-    #   1 - cos(Phi) <= Phi^2/2 <= (phi_c1a^2/2) * tau^6                 (int <= 15*sqrt(pi/2))
-    #   |c2(u)|*T^2/P_+ <= 16*eta*(T/eta)^2 <= 24/(2*m_star*c_V1a)*tau^2 = 12/(m_star*c_V1a)*tau^2  (int <= 1*sqrt(pi/2))
-    #   |c1(u)|*T*|Phi|/P_+ <= 16*phi_c1a/sqrt(2*m_star*c_V1a)*tau^4     (int <= 3*sqrt(pi/2))
-    #   T^3*|Phi|/P_+ <= 4*eta^2*phi_c1a/(2*m_star*c_V1a)^(3/2)*tau^6 <= 9*phi_c1a/(2*m_star*c_V1a)^(3/2)*tau^6  (int <= 15*sqrt(pi/2))
+    # Error terms E_1a(tau) on [0, K1a] (eta <= 1.5, eta^2 <= 2.25, exact moments G_m(c) = int_0^inf tau^m e^{-c tau^2} dtau):
+    #   1 - cos(Phi) <= Phi^2/2 <= (phi_c1a^2/2) * tau^6
+    #   |c2(u)|*T^2/P_+ <= 16*eta*(T/eta)^2 <= 12/(m_star*c_V1a)*tau^2
+    #   |c1(u)|*T*|Phi|/P_+ <= 16*phi_c1a/sqrt(2*m_star*c_V1a)*tau^4
+    #   T^3*|Phi|/P_+ <= 4*eta^2*phi_c1a/(2*m_star*c_V1a)^(3/2)*tau^6 <= 9*phi_c1a/(2*m_star*c_V1a)^(3/2)*tau^6
     # (Using (P_+ + c2*T^2)*cos(Phi) >= P_+*(1 - Phi^2/2) - |c2|*T^2 and |sin(Phi)| <= |Phi|; sign-independent!)
     sqp2 = (pi / arb(2)).sqrt()
-    err_1a_central = sqp2 * (
-        arb("7.5") * phi_c1a * phi_c1a
-        + arb(12) / (m_star * c_V1a)
-        + arb(48) * phi_c1a / (arb(2) * m_star * c_V1a).sqrt()
-        + arb(135) * phi_c1a / ((arb(2) * m_star * c_V1a) ** arb("1.5"))
+    err_1a_central = (
+        arb("0.5") * phi_c1a * phi_c1a * arb_gauss_moment(c_q1a, 6)
+        + (arb(12) / (m_star * c_V1a)) * arb_gauss_moment(c_q1a, 2)
+        + (arb(16) * phi_c1a / (arb(2) * m_star * c_V1a).sqrt()) * arb_gauss_moment(c_q1a, 4)
+        + (arb(9) * phi_c1a / ((arb(2) * m_star * c_V1a) ** arb("1.5"))) * arb_gauss_moment(c_q1a, 6)
     )
     main_1a_lo = I_gauss_lo - err_1a_central
 
@@ -470,17 +492,20 @@ def certify_thm1_instance(
     c_V_coef = (c_gam + (arb(1) - gam_0) * c_a / (arb(1) + arb(3) * a0_0)) / (arb(2) * (arb(2) + dU_0))
     V0_lo = c_V_coef * eps0  # lower bound on V_0(u) for ALL u in [1/2, U]!
     # Upper bound on V_0(u) for u in [1/2, U] (needed only for tail on [T_0, eta] and [0.5, inf) factor):
-    # V_0(u) <= V_gamma(u) <= (1 + 1/(2m))/(2*eta) <= 1/2! (since eta >= 1.5!)
+    # V_0(u) <= V_gamma(u) <= (1 + 1/(2m) + 1/(6m^2))/(2*eta) <= 1/2! (since eta >= 1.5!)
+    m_1b_lo = arb("0.75") * lam0
+    check(((arb(1) + arb(1) / (arb(2) * m_1b_lo) + arb(1) / (arb(6) * m_1b_lo * m_1b_lo)) / arb(3) < arb("0.5")) is True, f"{name}: V0_hi")
     V0_hi = arb("0.5")
     # Check T_* <= K1b / sqrt(lam*V0_lo) <= T_0 = 1/(2*(B+1))!
-    T0_0 = arb(1) / (arb(2) * (B_0 + arb(1)))
     check((K1b / (lam0 * V0_lo).sqrt() <= T0_0) is True, f"{name}: T_* <= T_0 failed: {K1b/(lam0*V0_lo).sqrt()} vs {T0_0}")
     # Note for mode == "lam-1/4": (lam*V0_lo)^(-1/2) ~ lam^(-3/8) << lam^(-1/4)/log(lam) ~ T_0, so inequality persists for ALL lam >= lam0!
     # Check quartic damping margin on |T| <= T_0 = 1/(2(B+1)):
     #   D_0(T) >= (lam*V_0(u)/2)*T^2 - (lam*M_{4,0}(u)/24)*T^4
-    #   For ALL u in [1/2, U] (eta >= 1.5): M_{4,0}(u) <= (1/2)int_0^inf (1 + a/lam) a^2 e^{-1.5a} da = 1/1.5^3 + 3/(lam*1.5^4) < 0.30!
-    #   And on |T| <= T_0 <= 1/2000: M_{4,0}(u)*T_0^2 / (12*V_0(u)) <= 0.30*T_0^2 / (12*V0_lo)!
-    m4_0_frac = arb("0.30") * T0_0 * T0_0 / (arb(12) * V0_lo)
+    #   By corrected eq. (1), mu_{lam,eta}(a)/lam <= (e^{-eta*a}/(2*a^2))*(1 + 2a/lam), so for ALL u in [1/2, U] (eta >= 1.5):
+    #     M_{4,0}(u) <= (1/2) int_0^inf (1 + 2a/lam) a^2 e^{-eta*a} da = 1/eta^3 + 6/(lam*eta^4) <= 8/27 + 32/(27*lam0) < 0.30!
+    M40_ub = arb(8) / arb(27) + arb(32) / (arb(27) * lam0)
+    check((M40_ub < arb("0.30")) is True, f"{name}: M40_ub={M40_ub}")
+    m4_0_frac = M40_ub * T0_0 * T0_0 / (arb(12) * V0_lo)
     check((m4_0_frac < arb("0.01")) is True, f"{name}: m4_0_frac={m4_0_frac}")
     # On |T| <= T_0, D_B(T) >= (47/96)*lam*V_B*T^2 = (1/2)*(47/48)*lam*V_B*T^2!
     # Therefore D_u(T) >= c_q1b * lam * V(u) * T^2 for ALL |T| <= T_0 and ALL V_B >= 0!
@@ -492,10 +517,10 @@ def certify_thm1_instance(
     #   Phi_0(T) = lam * int_0^inf [mu_{lam,eta}(a)/lam + |w_s(a)|*sinh(ua)] * (aT - sin(aT)) da > 0,
     #   Phi_B(T) = lam * int_B^{B+1} w_B(a)*sinh(ua) * (aT - sin(aT)) da >= 0.
     # By Lemma 1.1, for all u in [0, U]: |w_s(a)|*sinh(ua) <= |w_s(a)|*cosh(ua) <= (1-gam)*mu_{lam,eta}(a)/lam,
-    # so mu/lam + |w_s|*sinh(ua) <= 2*mu/lam <= (e^{-eta*a}/a^2)*(1 + a/lam).
-    # Integrating against a^3 yields M_{3,0}^{true}(u) <= 1/eta^2 + 2/(lam*eta^3)!
-    # On u in [u_0, U] (eta >= 2): M_{3,0}^{true}(u) <= 1/4 + 1/(4*lam).
-    M30_u0U_true = arb(1) / arb(4) + arb(1) / (arb(4) * lam0)
+    # so by corrected eq. (1), mu/lam + |w_s|*sinh(ua) <= 2*mu/lam <= (e^{-eta*a}/a^2)*(1 + 2a/lam).
+    # Integrating against a^3 yields M_{3,0}^{true}(u) <= 1/eta^2 + 4/(lam*eta^3)!
+    # On u in [u_0, U] (eta >= 2): M_{3,0}^{true}(u) <= 1/4 + 1/(2*lam).
+    M30_u0U_true = arb(1) / arb(4) + arb(1) / (arb(2) * lam0)
     # Positive-shell phase bound uniform over ALL V_B >= 0 via sup_{x>=0} x/(V_0+x)^(3/2) = 2/(3*sqrt(3)*sqrt(V_0)):
     phi_cB = (B_0 + arb(1)) / (arb(9) * (arb(3) * lam0 * V0_lo).sqrt())
     phi_c0_u0U = M30_u0U_true / (arb(6) * lam0.sqrt() * (V0_lo ** arb("1.5")))
@@ -524,24 +549,45 @@ def certify_thm1_instance(
     c2_Pm = (arb(4) + arb(3) * dU_0) / (arb(3) * beta_0 * lam0 * V0_lo)
     c2_Pp = (arb(2) + arb(3) * dU_0) / (beta_0 * lam0 * V0_lo)
     c3_Pp = phi_tot_u0U / (beta_0 * ((lam0 * V0_lo) ** arb("1.5")))
+    # Two-sided Gaussian weight enclosure on [0, K1b] subset [0, T_0]:
+    #   D_u(T) <= tau^2/2 (eq. (6), u <= U) for the +1 main term;
+    #   D_u(T) >= c_q1b * tau^2 (c_q1b = 0.48) for ALL subtracted error terms!
     I_gauss_lo_1b = sqp2 - arb_gauss_tail(arb("0.5"), K1b)
-    err_1b_central_Pm = sqp2 * (arb("7.5") * phi_tot_u0U**2 + c2_Pm + arb(3) * c1_term_Pm + arb(15) * c3_Pp / arb(3))
-    err_1b_central_Pp = sqp2 * (arb("7.5") * phi_tot_u0U**2 + c2_Pp + arb(3) * c1_term_Pp + arb(15) * c3_Pp)
+    err_1b_central_Pm = (
+        arb("0.5") * phi_tot_u0U**2 * arb_gauss_moment(c_q1b, 6)
+        + c2_Pm * arb_gauss_moment(c_q1b, 2)
+        + c1_term_Pm * arb_gauss_moment(c_q1b, 4)
+        + (c3_Pp / arb(3)) * arb_gauss_moment(c_q1b, 6)
+    )
+    err_1b_central_Pp = (
+        arb("0.5") * phi_tot_u0U**2 * arb_gauss_moment(c_q1b, 6)
+        + c2_Pp * arb_gauss_moment(c_q1b, 2)
+        + c1_term_Pp * arb_gauss_moment(c_q1b, 4)
+        + c3_Pp * arb_gauss_moment(c_q1b, 6)
+    )
     main_1b_lo = I_gauss_lo_1b - max(err_1b_central_Pm, err_1b_central_Pp)
 
     # Now check P_+ on u in [1/2, 1] (eta >= 1.5, where V_B(u) <= V_B(1) < 1e-6):
     # AM-GM: c_1^+(u)/P_+(iu) <= (3u+1)/(2*sqrt(beta*(1+u))) <= 2/sqrt(1.5*beta).
-    # True M_{3,0}(u) <= 1/1.5^2 + 2/(lam*1.5^3) = 4/9 + 16/(27*lam).
-    M30_half1_true = arb(4) / arb(9) + arb(16) / (arb(27) * lam0)
+    # True M_{3,0}(u) <= 1/1.5^2 + 4/(lam*1.5^3) = 4/9 + 32/(27*lam) by corrected eq. (1).
+    M30_half1_true = arb(4) / arb(9) + arb(32) / (arb(27) * lam0)
     phi_half1 = (M30_half1_true + M3B_le1_max) / (arb(6) * lam0.sqrt() * (V0_lo ** arb("1.5")))
     c1_half1 = arb(2) * phi_half1 / (arb("1.5") * beta_0 * lam0 * V0_lo).sqrt()
-    err_half1_central = sqp2 * (arb("7.5") * phi_half1**2 + c2_Pp + arb(3) * c1_half1 + arb(15) * c3_Pp)
+    c3_half1 = phi_half1 / (beta_0 * ((lam0 * V0_lo) ** arb("1.5")))
+    err_half1_central = (
+        arb("0.5") * phi_half1**2 * arb_gauss_moment(c_q1b, 6)
+        + c2_Pp * arb_gauss_moment(c_q1b, 2)
+        + c1_half1 * arb_gauss_moment(c_q1b, 4)
+        + c3_half1 * arb_gauss_moment(c_q1b, 6)
+    )
     main_half1_lo = I_gauss_lo_1b - err_half1_central
     main_1b_lo = min(main_1b_lo, main_half1_lo)
 
     # Tail on [T_*, inf) for Subregime 1b (u in [1/2, U], ALL V_B >= 0):
-    # Polynomial factor: |P(T+iu)| / |P(iu)| <= 1 + (5/beta_0)*T + (4/beta_0)*T^2 + (1/beta_0)*T^3
-    # (valid for both P_+ on [1/2, U] and P_- on [u_0, U], since 3u^2+2u-1 <= 4.1 < 5 and 3u+1 <= 4.1 < 5!)
+    # Polynomial factor: |P(T+iu)| / |P(iu)| <= 1 + (5/beta_0)*(T + T^2 + T^3)
+    # (valid for both P_+ on [1/2, U] and P_- on [u_0, U] when (2+3*dU_0)*(2+dU_0) <= 5).
+    check(((arb(2) + arb(3) * dU_0) * (arb(2) + dU_0) <= arb(5)) is True, f"{name}: 1b poly bound")
+    check((arb(4) + arb(3) * dU_0 <= arb(5)) is True, f"{name}: 1b c2 bound")
     bp = arb(5) / beta_0
     sv_inv = arb(1) / (lam0 * V0_lo).sqrt()
     # (a) T in [T_*, T_0]: D_u(T) >= c_q1b * tau^2
@@ -556,11 +602,12 @@ def certify_thm1_instance(
     #     (Wait: check! D_0(T) is NOT bounded by quadratic above T_0; use D_0(T) >= D_0(T_0)??
     #      NO, verify D_0(T) >= c_low * lam * V0_lo * T_0^2 for ALL T in [T_0, eta]!)
     #     Proof: D_0(T) = lam*int_0^inf [mu/lam - |w_s|cosh(ua)](1 - cos(aT)) da.
-    #     Split at a = a_0 (<= 0.003) and [a_0, A] (gam * mu/lam):
-    #     - On [0, a_0]: for T in [T_0, eta], a*T <= 0.003*2.1 < 0.01, so 1 - cos(aT) >= 0.49*a^2*T^2 >= 0.49*a^2*T_0^2!
-    #       Integral >= 0.49 * lam * T_0^2 * int_0^{a_0} (e^{-eta*a}/2) da >= 0.49 * lam * T_0^2 * (1 - e^{-eta*a_0})/(2*eta)!
-    #     - On [a_0, A]: >= gam * D_gamma(T) >= gam * (lam*eta/2) * phi(T/eta) >= gam * (lam*eta/2) * phi1 * (T_0/eta)^2 = gam * (phi1/2) * (lam*T_0^2/eta)!
+    #     Split mu/lam + w_s cosh(ua) = gam*mu/lam + [(1-gam)*mu/lam - |w_s|cosh(ua)] >= gam*mu/lam + (1-gam)*(mu/lam)*1_{[0,a_0]}:
+    #     - On [0, a_0]: for T in [T_0, eta], a*T <= a_0*(2+dU_0) < 0.1, so 1 - cos(aT) >= 0.49*a^2*T^2 >= 0.49*a^2*T_0^2!
+    #       Integral >= (1-gam) * 0.49 * lam * T_0^2 * int_0^{a_0} (e^{-eta*a}/2) da >= (1-gam) * 0.49 * lam * T_0^2 * (1 - e^{-eta*a_0})/(2*eta)!
+    #     - Global gamma term: >= gam * D_gamma(T) >= gam * (lam*eta/2) * phi(T/eta) >= gam * (lam*eta/2) * phi1 * (T_0/eta)^2 = gam * (phi1/2) * (lam*T_0^2/eta)!
     #       (Since phi(x)/x^2 >= phi(1) = 0.43882 for ALL x in [0, 1]!)
+    check((a0_0 * (arb(2) + dU_0) < arb("0.1")) is True, f"{name}: a0*eta < 0.1")
     #     - Sum >= lam * T_0^2 * [ (1-gam)*(0.49)*(1 - e^{-eta*a_0})/(2*eta) + gam*(phi1/2)/eta ]
     #       Since phi1 = 0.43882 > 0.43 and 1 - e^{-eta*a_0} >= eta*a_0/(1 + 3*a_0):
     #       >= lam * T_0^2 * [ 0.43 * (gam + (1-gam)*a_0/(1+3*a_0)) / (2*(2+dU_0)) ] = 0.43 * lam * V0_lo * T_0^2!!
@@ -606,6 +653,8 @@ def certify_thm1_instance(
         exp_tail_pow(0, eta_hi, alpha_1b)
         + bp * (exp_tail_pow(1, eta_hi, alpha_1b) + exp_tail_pow(2, eta_hi, alpha_1b) + exp_tail_pow(3, eta_hi, alpha_1b))
     ) * (-z0_1b).exp()
+    check((lam0 * VB_le1_max).sqrt() <= (arb(27) * dU_0.exp() / (arb(2) * e)).sqrt() * (B_0 + arb(1)),
+          f"{name}: VB_le1 pref_1b_c check")
     pref_1b_c = (lam0 * V0_hi).sqrt() + (arb(27) * dU_0.exp() / (arb(2) * e)).sqrt() * (B_0 + arb(1))
     tail_1b_c = pref_1b_c * int_far_1b
     tail_1b_tot = tail_1b_a + tail_1b_b + tail_1b_c
@@ -623,28 +672,47 @@ def certify_thm1_instance(
     else:
         exp_rho = arb("0.25") - (c_U - c_q) * c_B
         check((exp_rho < arb("-0.5")) is True, f"{name}: exp_rho={exp_rho}")
+        check((A_0 > arb("0.5")) is True, f"{name}: dU*A decreasing")
         rho = (arb(27) / c_a) * (dU_0 * A_0).exp() * (lam0 ** exp_rho)
         Q_exp_dUB = lam0 ** ((c_U - c_q) * c_B)
         VB_U_lo = arb("0.99") * B_0 * B_0 * Q_exp_dUB
     check((rho < arb("1e-3")) is True, f"{name}: rho={rho}")
     check((VB_U_lo > arb(100)) is True, f"{name}: VB_U_lo={VB_U_lo}")
-    # Check V(u) >= (1 - rho)*V_B(u) >= 0.99*V_B(u), and V(u) <= 1.01*V_B(u) (since V_gamma <= 0.26 << V_B)!
+    # Check V(u) >= (1 - rho)*V_B(u) >= 0.99*V_B(u), and V(u) <= V_gamma(u) + V_B(u) <= 1.01*V_B(u) (since V_gamma <= 0.26 << V_B)!
+    check((arb("0.26") <= arb("0.01") * VB_U_lo) is True, f"{name}: V_gamma <= 0.01*V_B")
+    # Global variance-dominance upper bound on D_u(T) valid for ALL u >= U and ALL T in R:
+    #   Since D_s(T) >= 0, V_s(u) <= rho*V_B(u), and V_gamma(u) > 0:
+    #     D_u(T) <= D_gamma(T) + D_B(T) <= (1/2)*lam*(V_gamma + V_B)*T^2 <= tau^2 / (2*(1 - rho)) =: a_hi2 * tau^2.
+    a_hi2 = arb(1) / (arb(2) * (arb(1) - rho))
+    # Lower bound on [0, T_0] valid for ALL u >= U:
+    #   D_u(T) >= (1 - rho)*D_B(T) >= (1 - rho)*(47/96)*lam*V_B*T^2 >= ((1-rho)*(47/96)/1.01)*tau^2 >= 0.48*tau^2!
+    c_q2 = arb("0.48")
+    check(((arb(1) - rho) * arb(47) / (arb(96) * arb("1.01")) > c_q2) is True, f"{name}: c_q2")
     # Check T_* = K2 / sqrt(lam*V(u)) <= T_0 = 1/(2(B+1)):
     check((K2 / (lam0 * arb("0.99") * VB_U_lo).sqrt() <= T0_0) is True, f"{name}: Regime 2 T_* <= T_0")
     # Check M_3(u) / (sqrt(lam)*V(u)^(3/2)):
-    #   M_{3,B} <= (B+1)*V_B, M_{3,s} <= A*rho*V_B, M_{3,gamma} <= 0.13 <= 0.01*V_B
+    #   M_{3,B} <= (B+1)*V_B, M_{3,s} <= A*rho*V_B, M_{3,gamma} <= 1/8 + 1/(4*lam) < 0.13 <= 0.01*V_B (by corrected eq. (1))
+    M3gam_2_ub = arb(1) / arb(8) + arb(1) / (arb(4) * lam0)
+    check((M3gam_2_ub < arb("0.13")) is True and (arb("0.13") <= arb("0.01") * VB_U_lo) is True, f"{name}: M3gam_2")
+    check((A_0 * rho + arb("0.01") <= arb(1)) is True, f"{name}: M3 <= (B+2)*V_B")
     #   => M_3 <= (B+2)*V_B => M_3 / (sqrt(lam)*V^(3/2)) <= (B+2) / (0.99^(3/2)*sqrt(lam*VB_U_lo))!
     phi_c2 = (B_0 + arb(2)) / (arb(6) * (arb("0.99") ** arb("1.5")) * (lam0 * VB_U_lo).sqrt())
     check((phi_c2 < arb("1e-4")) is True, f"{name}: phi_c2={phi_c2}")
-    # Polynomial error on |T| <= T_* (using |P(T+iu) - P(iu)|/|P(iu)| <= (5/beta_0)*(T + T^2 + T^3)):
-    # (For u >= 2 it's even bounded by 8*(T+T^2+T^3), smaller than 5/beta_0!)
+    # Uniform bounds |c_k^pm(u)|/|P_pm(iu)| <= 5/beta_0 for ALL u >= U (k = 1, 2, 3), valid whenever beta_0 <= 1:
+    check((beta_0 <= arb(1)) is True, f"{name}: beta <= 1")
     sv2 = arb(1) / (lam0 * arb("0.99") * VB_U_lo).sqrt()
-    err_2_central = sqp2 * (arb("7.5") * phi_c2**2 + bp * (sv2 + sv2**2 + arb(3) * sv2**3))
+    # Two-sided Gaussian weight enclosure on [0, K2] subset [0, T_0]:
+    #   e^{-D_u(T)} * (1 - E_2(tau)) >= e^{-a_hi2 * tau^2} - E_2(tau) * e^{-c_q2 * tau^2}.
+    err_2_central = (
+        arb("0.5") * phi_c2**2 * arb_gauss_moment(c_q2, 6)
+        + bp * sv2**2 * arb_gauss_moment(c_q2, 2)
+        + bp * sv2 * phi_c2 * arb_gauss_moment(c_q2, 4)
+        + bp * (sv2 ** 3) * phi_c2 * arb_gauss_moment(c_q2, 6)
+    )
     check((err_2_central < arb("0.1")) is True, f"{name}: err_2_central={err_2_central}")
-    # Central lower bound:
-    main_2_lo = sqp2 - arb_gauss_tail(arb("0.5"), K2) - err_2_central
-    # Tail (a): T in [T_*, T_0]: D_u(T) >= (1-rho)*(47/96)*lam*V_B*T^2 >= 0.48*lam*V*T^2!
-    c_q2 = arb("0.48")
+    # Central lower bound (using exact Gaussian integral with a_hi2 = 1/(2*(1-rho))):
+    main_2_lo = (pi / (arb(4) * a_hi2)).sqrt() - arb_gauss_tail(a_hi2, K2) - err_2_central
+    # Tail (a): T in [T_*, T_0]: D_u(T) >= c_q2 * tau^2!
     tail_2_a = (
         arb_moment_gauss_tail(c_q2, K2, 0)
         + bp * sv2 * arb_moment_gauss_tail(c_q2, K2, 1)
@@ -659,6 +727,7 @@ def certify_thm1_instance(
     lhs_der = (B_0 + arb(1)) / arb(2) + arb(2)
     rhs_der = c_d2b * B_0 * lam0 * Q_exp_dUB / ((B_0 + arb(1)) ** 2)
     check((rhs_der > lhs_der * arb(10)) is True, f"{name}: Regime 2 deriv check")
+    check((arb(1) <= arb("0.25") * bp * arb(8)) is True, f"{name}: Regime 2 tail_2_b poly")
     exp_2b = (
         arb("0.5") * (arb("1.01") * lam0 * Q_exp_dUB).log()
         + (B_0 + arb(1)).log()
